@@ -9,6 +9,7 @@ flags = ["-O3", "-DNDEBUG"]
 defines = []
 release_flags = ["-O3", "-DNDEBUG"]
 languages = {languages}
+generator = "auto"
 {cuda_section}{llvm_section}"#;
 
 pub const MAIN_CPP_TEMPLATE: &str = r#"#include <iostream>

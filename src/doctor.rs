@@ -2,6 +2,7 @@ use anyhow::Result;
 use std::path::Path;
 use which::which;
 
+use crate::backend::{detect_make_generator, GeneratorPreference};
 use crate::config::parse_config;
 
 struct ToolInfo {
@@ -18,7 +19,12 @@ const TOOLS: &[ToolInfo] = &[
     },
     ToolInfo {
         name: "ninja",
-        desc: "Optional fast build tool. Recommended generator for CMake.",
+        desc: "Optional fast build tool. Preferred CMake generator when available.",
+        required: false,
+    },
+    ToolInfo {
+        name: "make",
+        desc: "Optional build tool. Used for CMake's Unix Makefiles backend when Ninja is unavailable.",
         required: false,
     },
     ToolInfo {
@@ -74,6 +80,37 @@ pub fn cmd_doctor() -> Result<()> {
 
     if config_path.exists() {
         if let Ok(cfg) = parse_config(&config_path) {
+            let preference = cfg.build.generator.as_deref().unwrap_or("auto");
+            println!("Build backend preference: {}", preference);
+            if let Some(jobs) = cfg.build.jobs {
+                println!("Parallel jobs: {}", jobs);
+            }
+
+            if let Ok(preference) = GeneratorPreference::parse(preference) {
+                match preference {
+                    GeneratorPreference::Ninja if which("ninja").is_err() => {
+                        println!("[×] Generator : Ninja requested, but 'ninja' is not in PATH.");
+                        all_ok = false;
+                    }
+                    GeneratorPreference::Make if detect_make_generator().is_none() => {
+                        println!("[×] Generator : Make requested, but no Make program is in PATH.");
+                        all_ok = false;
+                    }
+                    GeneratorPreference::Auto
+                        if which("ninja").is_err() && detect_make_generator().is_none() =>
+                    {
+                        println!(
+                            "[!] Generator : Neither Ninja nor Make was found; CMake will use its platform default."
+                        );
+                        if !cfg!(windows) {
+                            all_ok = false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            println!();
+
             if let Some(ref llvm) = cfg.llvm {
                 println!("Checking [llvm] configuration from catch.toml...");
                 if let Some(ref dir_str) = llvm.dir {
@@ -82,7 +119,9 @@ pub fn cmd_doctor() -> Result<()> {
                         println!("[✓] LLVM_DIR  : FOUND ({})", p.display());
                     } else {
                         println!("[×] LLVM_DIR  : NOT FOUND at {}", p.display());
-                        println!("    Reason: Needed for CMake find_package(LLVM REQUIRED CONFIG).");
+                        println!(
+                            "    Reason: Needed for CMake find_package(LLVM REQUIRED CONFIG)."
+                        );
                         all_ok = false;
                     }
                 }
@@ -93,7 +132,9 @@ pub fn cmd_doctor() -> Result<()> {
                             println!("[✓] MLIR_DIR  : FOUND ({})", p.display());
                         } else {
                             println!("[×] MLIR_DIR  : NOT FOUND at {}", p.display());
-                            println!("    Reason: Needed for CMake find_package(MLIR REQUIRED CONFIG).");
+                            println!(
+                                "    Reason: Needed for CMake find_package(MLIR REQUIRED CONFIG)."
+                            );
                             all_ok = false;
                         }
                     }

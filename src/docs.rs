@@ -232,10 +232,10 @@ pub fn count_headers(dir: &Path) -> usize {
 }
 
 pub fn find_fetched_dep_dir(project_dir: &Path, dep_name: &str) -> Option<PathBuf> {
-    let deps_root = project_dir.join("build").join("_deps");
-    if !deps_root.is_dir() {
-        return None;
-    }
+    let roots = [
+        project_dir.join(".catch").join("deps"),
+        project_dir.join("build").join("_deps"),
+    ];
 
     let direct_candidates = [
         format!("{}-src", dep_name.to_lowercase()),
@@ -243,22 +243,28 @@ pub fn find_fetched_dep_dir(project_dir: &Path, dep_name: &str) -> Option<PathBu
         format!("{}_src", dep_name.to_lowercase()),
     ];
 
-    for name in &direct_candidates {
-        let p = deps_root.join(name);
-        if p.is_dir() {
-            return Some(p);
+    for deps_root in &roots {
+        if !deps_root.is_dir() {
+            continue;
         }
-    }
 
-    if let Ok(entries) = deps_root.read_dir() {
-        for entry in entries.flatten() {
-            let file_name = entry.file_name().to_string_lossy().to_string();
-            let lower = file_name.to_lowercase();
-            if lower.contains(&dep_name.to_lowercase())
-                && lower.ends_with("-src")
-                && entry.path().is_dir()
-            {
-                return Some(entry.path());
+        for name in &direct_candidates {
+            let p = deps_root.join(name);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+
+        if let Ok(entries) = deps_root.read_dir() {
+            for entry in entries.flatten() {
+                let file_name = entry.file_name().to_string_lossy().to_string();
+                let lower = file_name.to_lowercase();
+                if lower.contains(&dep_name.to_lowercase())
+                    && lower.ends_with("-src")
+                    && entry.path().is_dir()
+                {
+                    return Some(entry.path());
+                }
             }
         }
     }
@@ -909,6 +915,13 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
     lines.push(format!("- **Compile Flags**: `{:?}`", cfg.build.flags));
     lines.push(format!("- **Defines**: `{:?}`", cfg.build.defines));
     lines.push(format!("- **Release Flags**: `{:?}`", cfg.build.release_flags));
+    lines.push(format!(
+        "- **Build Generator**: `{}`",
+        cfg.build.generator.as_deref().unwrap_or("auto")
+    ));
+    if let Some(jobs) = cfg.build.jobs {
+        lines.push(format!("- **Parallel Jobs**: `{}`", jobs));
+    }
     lines.push("".to_string());
 
     lines.push("## Source Tree".to_string());
@@ -960,20 +973,32 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
                 .as_deref()
                 .or(dep.branch.as_deref())
                 .or(dep.rev.as_deref())
+                .or(dep.version.as_deref())
                 .unwrap_or("HEAD");
-            let commit = locked.map(|d| d.commit.as_str()).unwrap_or("unlocked");
+            let commit = locked
+                .and_then(|d| d.commit.as_deref())
+                .unwrap_or("unlocked");
             let target = dep
                 .target
                 .clone()
                 .unwrap_or_else(|| format!("{}::{}", name, name));
 
             lines.push(format!("### Library: `{}`", name));
-            lines.push(format!("- **Repository URL**: `{}`", dep.git));
+            if let Some(path) = &dep.path {
+                lines.push(format!("- **Local Path**: `{}`", path));
+            } else {
+                lines.push(format!(
+                    "- **Repository URL**: `{}`",
+                    dep.git.as_deref().unwrap_or("")
+                ));
+            }
             lines.push(format!("- **Requested Ref**: `{}`", ref_str));
-            lines.push(format!("- **Locked Commit**: `{}`", commit));
+            if dep.path.is_none() {
+                lines.push(format!("- **Locked Commit**: `{}`", commit));
+            }
             lines.push(format!("- **CMake Target**: `{}`", target));
 
-            // Check if dependency has been fetched into build/_deps
+            // Check if dependency has been fetched into the Catch cache or build/_deps
             if let Some(dep_dir) = find_fetched_dep_dir(project_dir, name) {
                 let (dep_size, dep_files) = get_dir_size_and_count(&dep_dir);
                 let license = detect_license(&dep_dir);

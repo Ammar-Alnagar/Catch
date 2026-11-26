@@ -1,6 +1,6 @@
 # Catch: Cargo-like C++ Build Tool
 
-`catch` is a simple, modern, Cargo-like command-line tool for C++ projects written in Rust that wraps CMake and Ninja. It enables C++ developers to declare project settings, build options, external dependencies, CUDA options, and LLVM/MLIR integration exclusively through a single `catch.toml` file.
+`catch` is a simple, modern, Cargo-like command-line tool for C++ projects written in Rust that wraps CMake with Ninja or Make backends. It enables C++ developers to declare project settings, build options, external dependencies, CUDA options, and LLVM/MLIR integration exclusively through a single `catch.toml` file.
 
 With `catch`, you no longer need to write complex `CMakeLists.txt` boilerplate by hand. `catch` automatically generates clean, standard `CMakeLists.txt` files and manages build, run, test, dependency locking, documentation generation, and environment diagnostics workflows.
 
@@ -32,6 +32,7 @@ With `catch`, you no longer need to write complex `CMakeLists.txt` boilerplate b
 - **Cargo-like Workflow**: Simple CLI for creating, building, running, testing, and cleaning C++ projects.
 - **Declarative Configuration**: Manage all settings in `catch.toml` without touching `CMakeLists.txt`.
 - **Existing CMake Support**: Detect and build existing CMake projects (`catch cmake`) without requiring `catch.toml`.
+- **Ninja or Make Backends**: Use Ninja when available, fall back to Make, or choose explicitly with `--generator make` / `[build].generator`. Existing `build/` directories keep their configured generator.
 - **Git Dependency Management**: Add git dependencies with precise refs (`--tag`, `--branch`, `--rev`), target overrides, and deterministic locking (`catch.lock`).
 - **Built-in Testing**: Automated CTest test suite generation for files placed under `tests/*.cpp`.
 - **CUDA & LLVM/MLIR Support**: First-class flags for GPU acceleration and compiler construction.
@@ -46,7 +47,7 @@ With `catch`, you no longer need to write complex `CMakeLists.txt` boilerplate b
 
 - Rust (Cargo) 1.70+
 - CMake 3.20+
-- Ninja (optional, recommended)
+- Ninja (recommended) or Make (fallback)
 - Git (for dependency management)
 
 ### Install Locally
@@ -96,16 +97,21 @@ Creates a new C++ project in a directory named `<name>`.
 - `--mlir`: Configures the project for LLVM/MLIR support (adds `[llvm]` section and MLIR context template).
 - `--force`, `-f`: Overwrites existing files in the directory without interactive confirmation.
 
-### `catch build [--release] [--verbose]`
-Generates `CMakeLists.txt` (if missing or outdated) and compiles the project using CMake and Ninja (or standard build toolchain).
+### `catch build [--release] [--generator auto|ninja|make] [-j N] [--target NAME] [--verbose]`
+Generates `CMakeLists.txt` (if missing or outdated) and compiles the project using CMake with the selected backend.
 - `--release`: Compiles with release optimizations (`CMAKE_BUILD_TYPE=Release`).
+- `--generator`: Chooses the CMake generator. `auto` prefers Ninja and falls back to Make; `ninja` and `make` force a backend.
+- `-j`, `--jobs`: Number of parallel build jobs.
+- `-t`, `--target`: Build a specific CMake target instead of the default target.
 - `--verbose`, `-v`: Enables verbose output from build tools.
 
-### `catch run [--release] [--verbose] [-- <args...>]`
+If `build/` already exists, `catch` reuses its configured generator. Requesting a different generator fails with a clear message instead of letting CMake produce a confusing error. Run `catch clean` before switching backends.
+
+### `catch run [--release] [--generator auto|ninja|make] [-j N] [--verbose] [-- <args...>]`
 Builds and runs the binary executable (only for `type = "bin"` packages). Arguments following `--` are passed directly to the compiled executable.
 - Example: `catch run -- --flag value input.txt`
 
-### `catch test [--release] [--verbose]`
+### `catch test [--release] [--generator auto|ninja|make] [-j N] [--verbose]`
 Builds the project and executes the test suite using CTest. Each `.cpp` file in `tests/` is compiled as a separate test binary.
 
 ### `catch clean`
@@ -131,14 +137,16 @@ Generates Markdown project documentation summarizing metadata, source layout, ta
 - `--stdout`: Output generated Markdown to `stdout` instead of saving to `docs/PROJECT.md`.
 
 ### `catch doctor`
-Runs diagnostic checks on required and optional tools (`cmake`, `ninja`, `git`, `nvcc`) and validates configured LLVM/MLIR build paths.
+Runs diagnostic checks on required and optional tools (`cmake`, `ninja`, `make`, `git`, `nvcc`) and validates configured LLVM/MLIR build paths.
 
-### `catch cmake [path] [--release] [-t, --target <name>] [--build-dir <dir>] [-- <cmake_args...>]`
-Detects an existing `CMakeLists.txt` (in current directory, parent directories, or specified path) and builds it using CMake and Ninja without requiring `catch.toml`.
+### `catch cmake [path] [--release] [-t, --target <name>] [--build-dir <dir>] [--generator auto|ninja|make] [-j N] [-- <cmake_args...>]`
+Detects an existing `CMakeLists.txt` (in current directory, parent directories, or specified path) and builds it using CMake without requiring `catch.toml`.
 - `path`: Path to directory containing `CMakeLists.txt` or `CMakeLists.txt` file itself (defaults to current directory, traversing upwards if not found).
 - `--release`: Compiles in Release mode (`CMAKE_BUILD_TYPE=Release`).
 - `-t`, `--target`: Specific CMake target to compile.
 - `--build-dir`: Build output directory (default: `build`).
+- `--generator`: Chooses the CMake generator (`auto`, `ninja`, or `make`).
+- `-j`, `--jobs`: Number of parallel build jobs.
 - `-- <cmake_args...>`: Arbitrary extra arguments passed directly to CMake configuration.
 
 ---
@@ -167,6 +175,8 @@ Defines build settings and flags.
 - `defines` *(list of strings, default: `[]`)*: Preprocessor macro definitions (e.g. `["ENABLE_LOGGING", "BUFFER_SIZE=1024"]`).
 - `release_flags` *(list of strings, default: `["-O2"]`)*: Additional compiler flags used during release builds.
 - `languages` *(list of strings, default: `["CXX"]`)*: Languages required by CMake (`"C"`, `"CXX"`, `"CUDA"`).
+- `generator` *(string, default: `"auto"`)*: Build backend preference: `"auto"` (Ninja, then Make), `"ninja"`, or `"make"`.
+- `jobs` *(integer, optional)*: Default number of parallel build jobs. Overridden by `-j`/`--jobs`.
 
 ```toml
 [build]
@@ -175,6 +185,8 @@ flags = ["-Wall", "-Wextra"]
 defines = ["DEBUG_MODE"]
 release_flags = ["-O3", "-DNDEBUG"]
 languages = ["CXX"]
+generator = "auto"
+jobs = 8
 ```
 
 ### `[dependencies]`
@@ -675,7 +687,7 @@ int main(int argc, char* argv[])
 Commands run by `catch` for this project:
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
+cmake --build build --parallel 8
 ctest --test-dir build --output-on-failure
 ```
 ```
@@ -699,13 +711,18 @@ Running catch doctor diagnostic check...
     Reason: Required for project build file generation and build orchestration.
 
 [✓] ninja   : FOUND
-    Reason: Optional fast build tool. Recommended generator for CMake.
+    Reason: Optional fast build tool. Preferred CMake generator when available.
+
+[✓] make    : FOUND
+    Reason: Optional build tool. Used for CMake's Unix Makefiles backend when Ninja is unavailable.
 
 [✓] git     : FOUND
     Reason: Required for managing and fetching git dependencies.
 
 [!] nvcc    : MISSING (Optional)
     Reason: CUDA compiler driver. Required if building CUDA code.
+
+Build backend preference: auto
 
 Checking [llvm] configuration from catch.toml...
 [✓] LLVM_DIR  : FOUND (/usr/lib/cmake/llvm)
@@ -718,7 +735,7 @@ All required toolchain components are ready.
 
 ### 9. Building Existing CMake Projects (`catch cmake`)
 
-`catch cmake` allows you to seamlessly build existing CMake projects that already have their own `CMakeLists.txt`, without needing a `catch.toml` file. It automatically discovers the `CMakeLists.txt` in the current directory or traverses parent directories, configures with Ninja (if available), and compiles your targets.
+`catch cmake` allows you to seamlessly build existing CMake projects that already have their own `CMakeLists.txt`, without needing a `catch.toml` file. It automatically discovers the `CMakeLists.txt` in the current directory or traverses parent directories, configures with Ninja or Make, and compiles your targets.
 
 #### Basic Usage:
 ```sh
@@ -733,6 +750,9 @@ catch cmake --target my_target
 
 # Build a project located in another folder
 catch cmake ./libs/my_legacy_project
+
+# Force the Make backend with 8 parallel jobs
+catch cmake --generator make -j 8
 
 # Pass custom CMake configuration arguments
 catch cmake -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_CUSTOM_FEATURE=ON

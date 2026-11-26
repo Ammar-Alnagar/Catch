@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::backend::GeneratorPreference;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageConfig {
     pub name: String,
@@ -32,6 +34,18 @@ pub struct BuildConfig {
     pub release_flags: Vec<String>,
     #[serde(default = "default_languages")]
     pub languages: Vec<String>,
+    #[serde(default)]
+    pub generator: Option<String>,
+    #[serde(default)]
+    pub jobs: Option<usize>,
+    #[serde(default)]
+    pub cmake_args: Vec<String>,
+    #[serde(default = "default_true")]
+    pub generate_cmakelists: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_std() -> String {
@@ -48,11 +62,41 @@ fn default_languages() -> Vec<String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DependencyConfig {
-    pub git: String,
+    #[serde(default)]
+    pub git: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
     pub tag: Option<String>,
+    #[serde(default)]
     pub branch: Option<String>,
+    #[serde(default)]
     pub rev: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
     pub target: Option<String>,
+}
+
+impl DependencyConfig {
+    pub fn is_path(&self) -> bool {
+        self.path.is_some()
+    }
+
+    pub fn source_label(&self) -> &str {
+        self.path
+            .as_deref()
+            .or(self.git.as_deref())
+            .unwrap_or("<missing source>")
+    }
+
+    pub fn requested_ref(&self) -> Option<&str> {
+        self.tag
+            .as_deref()
+            .or(self.branch.as_deref())
+            .or(self.rev.as_deref())
+            .or(self.version.as_deref())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,10 +153,18 @@ fn default_build_config() -> BuildConfig {
         defines: Vec::new(),
         release_flags: default_release_flags(),
         languages: default_languages(),
+        generator: None,
+        jobs: None,
+        cmake_args: Vec::new(),
+        generate_cmakelists: true,
     }
 }
 
-pub fn find_key_line_in_toml(toml_str: &str, target_key: &str, section: Option<&str>) -> Option<usize> {
+pub fn find_key_line_in_toml(
+    toml_str: &str,
+    target_key: &str,
+    section: Option<&str>,
+) -> Option<usize> {
     let lines = toml_str.lines();
     let mut current_section: Option<String> = None;
 
@@ -143,7 +195,10 @@ pub fn find_key_line_in_toml(toml_str: &str, target_key: &str, section: Option<&
 
 pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
     if !config_path.exists() {
-        return Err(anyhow!("Configuration file not found: {}", config_path.display()));
+        return Err(anyhow!(
+            "Configuration file not found: {}",
+            config_path.display()
+        ));
     }
 
     let content = std::fs::read_to_string(config_path)
@@ -152,14 +207,21 @@ pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
     let data: toml::Value = toml::from_str(&content)
         .map_err(|e| anyhow!("TOML Syntax Error in {}: {}", config_path.display(), e))?;
 
-    let file_name = config_path.file_name().unwrap_or_default().to_string_lossy();
+    let file_name = config_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
 
     // Validate [package]
-    let pkg_val = data.get("package")
+    let pkg_val = data
+        .get("package")
         .ok_or_else(|| anyhow!("Missing or invalid [package] section in {}", file_name))?;
 
     if !pkg_val.is_table() {
-        return Err(anyhow!("Missing or invalid [package] section in {}", file_name));
+        return Err(anyhow!(
+            "Missing or invalid [package] section in {}",
+            file_name
+        ));
     }
 
     let name = pkg_val.get("name").and_then(|v| v.as_str());
@@ -191,7 +253,8 @@ pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
                 for item in arr {
                     if let Some(lang) = item.as_str() {
                         if !allowed.contains(&lang) {
-                            let line_num = find_key_line_in_toml(&content, "languages", Some("build"));
+                            let line_num =
+                                find_key_line_in_toml(&content, "languages", Some("build"));
                             let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
                             return Err(anyhow!(
                                 "Validation error in {} in [build]{} key 'languages': Unsupported language '{}'. Allowed languages: C, CXX, CUDA",
@@ -214,6 +277,154 @@ pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
                     "Validation error in {} in [build]{} key 'languages': 'languages' must be a list of strings",
                     file_name, loc
                 ));
+            }
+        }
+    }
+
+    // Validate [build] generator and jobs
+    if let Some(build_val) = data.get("build") {
+        if let Some(generator_val) = build_val.get("generator") {
+            let line_num = find_key_line_in_toml(&content, "generator", Some("build"));
+            let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
+            let generator = generator_val.as_str().ok_or_else(|| {
+                anyhow!(
+                    "Validation error in {} in [build]{} key 'generator': 'generator' must be a string",
+                    file_name, loc
+                )
+            })?;
+            if let Err(e) = GeneratorPreference::parse(generator) {
+                return Err(anyhow!(
+                    "Validation error in {} in [build]{} key 'generator': {}",
+                    file_name,
+                    loc,
+                    e
+                ));
+            }
+        }
+
+        if let Some(jobs_val) = build_val.get("jobs") {
+            let line_num = find_key_line_in_toml(&content, "jobs", Some("build"));
+            let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
+            match jobs_val.as_integer() {
+                Some(jobs) if jobs > 0 => {}
+                Some(_) => {
+                    return Err(anyhow!(
+                        "Validation error in {} in [build]{} key 'jobs': 'jobs' must be greater than 0",
+                        file_name,
+                        loc
+                    ));
+                }
+                None => {
+                    return Err(anyhow!(
+                        "Validation error in {} in [build]{} key 'jobs': 'jobs' must be an integer",
+                        file_name,
+                        loc
+                    ));
+                }
+            }
+        }
+    }
+
+    // Validate [build] cmake_args and generate_cmakelists
+    if let Some(build_val) = data.get("build") {
+        if let Some(cmake_args_val) = build_val.get("cmake_args") {
+            let line_num = find_key_line_in_toml(&content, "cmake_args", Some("build"));
+            let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
+            match cmake_args_val.as_array() {
+                Some(args) if args.iter().all(|arg| arg.is_str()) => {}
+                _ => {
+                    return Err(anyhow!(
+                        "Validation error in {} in [build]{} key 'cmake_args': 'cmake_args' must be a list of strings",
+                        file_name,
+                        loc
+                    ));
+                }
+            }
+        }
+
+        if let Some(generate_val) = build_val.get("generate_cmakelists") {
+            let line_num = find_key_line_in_toml(&content, "generate_cmakelists", Some("build"));
+            let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
+            if !generate_val.is_bool() {
+                return Err(anyhow!(
+                    "Validation error in {} in [build]{} key 'generate_cmakelists': 'generate_cmakelists' must be a boolean",
+                    file_name,
+                    loc
+                ));
+            }
+        }
+    }
+
+    // Validate [dependencies]
+    if let Some(deps_val) = data.get("dependencies") {
+        let deps = deps_val.as_table().ok_or_else(|| {
+            anyhow!(
+                "Validation error in {}: [dependencies] must be a table",
+                file_name
+            )
+        })?;
+
+        for (dep_name, dep_val) in deps {
+            let dep = dep_val.as_table().ok_or_else(|| {
+                anyhow!(
+                    "Validation error in {}: dependency '{}' must be a table",
+                    file_name,
+                    dep_name
+                )
+            })?;
+            let has_git = dep.contains_key("git");
+            let has_path = dep.contains_key("path");
+
+            if has_git == has_path {
+                return Err(anyhow!(
+                    "Validation error in {}: dependency '{}' must define exactly one of 'git' or 'path'",
+                    file_name,
+                    dep_name
+                ));
+            }
+
+            if has_path {
+                for key in ["tag", "branch", "rev", "version"] {
+                    if dep.contains_key(key) {
+                        return Err(anyhow!(
+                            "Validation error in {}: path dependency '{}' cannot use '{}'",
+                            file_name,
+                            dep_name,
+                            key
+                        ));
+                    }
+                }
+            }
+
+            let ref_count = ["tag", "branch", "rev", "version"]
+                .iter()
+                .filter(|key| dep.contains_key(**key))
+                .count();
+            if ref_count > 1 {
+                return Err(anyhow!(
+                    "Validation error in {}: dependency '{}' can use only one of 'tag', 'branch', 'rev', or 'version'",
+                    file_name,
+                    dep_name
+                ));
+            }
+
+            if let Some(version_val) = dep.get("version") {
+                let version = version_val.as_str().ok_or_else(|| {
+                    anyhow!(
+                        "Validation error in {}: dependency '{}' key 'version' must be a string",
+                        file_name,
+                        dep_name
+                    )
+                })?;
+                if let Err(e) = semver::VersionReq::parse(version) {
+                    return Err(anyhow!(
+                        "Validation error in {}: dependency '{}' has invalid version requirement '{}': {}",
+                        file_name,
+                        dep_name,
+                        version,
+                        e
+                    ));
+                }
             }
         }
     }

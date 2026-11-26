@@ -60,6 +60,62 @@ version = "1.0.0"
 }
 
 #[test]
+fn test_parse_build_backend_settings() {
+    let tmp_dir = TempDir::new().unwrap();
+    let toml_content = r#"
+[package]
+name = "backend_test"
+
+[build]
+generator = "make"
+jobs = 8
+"#;
+    let config_file = tmp_dir.path().join("catch.toml");
+    std::fs::write(&config_file, toml_content).unwrap();
+
+    let cfg = parse_config(&config_file).unwrap();
+    assert_eq!(cfg.build.generator.as_deref(), Some("make"));
+    assert_eq!(cfg.build.jobs, Some(8));
+}
+
+#[test]
+fn test_parse_invalid_generator() {
+    let tmp_dir = TempDir::new().unwrap();
+    let toml_content = r#"
+[package]
+name = "invalid_generator"
+
+[build]
+generator = "msbuild"
+"#;
+    let config_file = tmp_dir.path().join("catch.toml");
+    std::fs::write(&config_file, toml_content).unwrap();
+
+    let err = parse_config(&config_file).unwrap_err().to_string();
+    assert!(err.contains("generator"));
+    assert!(err.contains("line 6"));
+}
+
+#[test]
+fn test_parse_invalid_jobs() {
+    let tmp_dir = TempDir::new().unwrap();
+    let toml_content = r#"
+[package]
+name = "invalid_jobs"
+
+[build]
+jobs = 0
+"#;
+    let config_file = tmp_dir.path().join("catch.toml");
+    std::fs::write(&config_file, toml_content).unwrap();
+
+    let err = parse_config(&config_file).unwrap_err().to_string();
+    assert!(err.contains("jobs"));
+    assert!(err.contains("greater than 0"));
+    assert!(err.contains("line 6"));
+}
+
+#[test]
 fn test_parse_invalid_language() {
     let tmp_dir = TempDir::new().unwrap();
     let toml_content = r#"

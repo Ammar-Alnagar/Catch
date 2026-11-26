@@ -1,8 +1,22 @@
 [package]
-name = "catch"
+name = "catch-cpp"
 version = "0.1.0"
 edition = "2021"
-description = "A Cargo-like command-line tool for C++ projects wrapping CMake"
+rust-version = "1.88"
+authors = ["Ammar Alnagar"]
+description = "A Cargo-like command-line tool for C++ projects, built on CMake with Ninja or Make"
+license = "MIT"
+repository = "https://github.com/Ammar-Alnagar/Catch"
+homepage = "https://github.com/Ammar-Alnagar/Catch"
+documentation = "https://docs.rs/catch-cpp"
+readme = "README.md"
+keywords = ["cpp", "cmake", "cargo", "build-tool", "package-manager"]
+categories = ["command-line-utilities", "development-tools::build-utils"]
+exclude = [".github/"]
+
+[lib]
+name = "catch"
+path = "src/lib.rs"
 
 [[bin]]
 name = "catch"
@@ -15,6 +29,7 @@ toml = "0.8"
 anyhow = "1.0"
 walkdir = "2.5"
 which = "6.0"
+semver = "1.0"
 
 [dev-dependencies]
 tempfile = "3.10"
