@@ -1,0 +1,13 @@
+[package]
+name = "cuda_kernel"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "17"
+languages = ["CXX", "CUDA"]
+
+[cuda]
+arch = ["ampere"]
+std = "17"
+separable = false

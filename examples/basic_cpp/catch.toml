@@ -1,0 +1,12 @@
+[package]
+name = "basic_cpp"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "20"
+flags = ["-Wall", "-Wextra"]
+defines = []
+release_flags = ["-O3", "-DNDEBUG"]
+languages = ["CXX"]
+generator = "auto"

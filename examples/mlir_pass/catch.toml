@@ -1,0 +1,19 @@
+[package]
+name = "mlir_pass"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "17"
+languages = ["CXX"]
+
+[llvm]
+mlir = true
+components = ["Support", "Core", "IR"]
+mlir_libs = [
+  "MLIRIR",
+  "MLIRPass",
+  "MLIRTransformUtils",
+  "MLIRFuncDialect",
+  "MLIRArithDialect",
+]

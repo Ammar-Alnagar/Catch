@@ -1,0 +1,12 @@
+[package]
+name = "local_deps_app"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "20"
+flags = ["-Wall"]
+languages = ["CXX"]
+
+[dependencies]
+vecmath = { path = "libs/vecmath", target = "vecmath" }

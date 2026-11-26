@@ -1,10 +1,11 @@
 use anyhow::{anyhow, bail, Result};
-use semver::{Version, VersionReq};
+use semver::VersionReq;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::config::parse_config;
+use crate::deps::resolve_version_tags_multi;
 use crate::runner::run_command;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -13,6 +14,10 @@ pub struct LockDependency {
     pub url: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
+    #[serde(default)]
+    pub vcpkg: Option<String>,
+    #[serde(default)]
+    pub conan: Option<String>,
     #[serde(rename = "requested_ref", default)]
     pub ref_str: Option<String>,
     #[serde(default)]
@@ -58,7 +63,7 @@ pub fn resolve_git_commit(url: &str, ref_str: Option<&str>) -> Result<String> {
 
     if stdout.is_empty() {
         return Err(anyhow!(
-            "Could not resolve commit hash for {} ref '{:?}'",
+            "Could not resolve commit hash for {} ref '{:?}'. Ensure 'git' is installed (run 'catch doctor') and the repository URL is valid.",
             url,
             ref_str
         ));
@@ -81,44 +86,7 @@ pub fn resolve_git_commit(url: &str, ref_str: Option<&str>) -> Result<String> {
 /// Resolve a semver requirement against the repository's tags and return
 /// `(tag, commit)` for the highest matching version.
 pub fn resolve_version_tag(url: &str, req: &VersionReq) -> Result<(String, String)> {
-    let output = run_command(
-        ["git", "ls-remote", "--tags", "--refs", url],
-        None,
-        false,
-        true,
-        true,
-    )?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut matches: Vec<(Version, String, String)> = Vec::new();
-
-    for line in stdout.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(commit), Some(ref_name)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let Some(tag) = ref_name.strip_prefix("refs/tags/") else {
-            continue;
-        };
-        let version_str = tag.strip_prefix('v').unwrap_or(tag);
-        let Ok(version) = Version::parse(version_str) else {
-            continue;
-        };
-        if req.matches(&version) {
-            matches.push((version, tag.to_string(), commit.to_string()));
-        }
-    }
-
-    matches.sort_by(|a, b| a.0.cmp(&b.0));
-    matches
-        .pop()
-        .map(|(_, tag, commit)| (tag, commit))
-        .ok_or_else(|| {
-            anyhow!(
-                "No git tag matching version requirement '{}' found for {}",
-                req,
-                url
-            )
-        })
+    resolve_version_tags_multi(url, &[req])
 }
 
 pub fn load_lock(lock_path: &Path) -> LockData {
@@ -148,6 +116,12 @@ pub fn save_lock(lock_path: &Path, lock_data: &LockData) -> Result<()> {
         }
         if let Some(path) = &dep.path {
             lines.push(format!("path = \"{}\"", path));
+        }
+        if let Some(vcpkg) = &dep.vcpkg {
+            lines.push(format!("vcpkg = \"{}\"", vcpkg));
+        }
+        if let Some(conan) = &dep.conan {
+            lines.push(format!("conan = \"{}\"", conan));
         }
         if let Some(r) = &dep.ref_str {
             lines.push(format!("requested_ref = \"{}\"", r));
@@ -193,9 +167,11 @@ pub fn update_lock_for_project(
                     dep_path.display()
                 );
             }
-            if !dep_path.join("CMakeLists.txt").exists() {
+            if !dep_path.join("CMakeLists.txt").exists()
+                && !dep_path.join("catch.toml").exists()
+            {
                 bail!(
-                    "Path dependency '{}' has no CMakeLists.txt: {}",
+                    "Path dependency '{}' has no CMakeLists.txt or catch.toml: {}",
                     name,
                     dep_path.display()
                 );
@@ -211,9 +187,31 @@ pub fn update_lock_for_project(
             continue;
         }
 
+        if let Some(vcpkg_pkg) = &dep.vcpkg {
+            new_deps.insert(
+                name.clone(),
+                LockDependency {
+                    vcpkg: Some(vcpkg_pkg.clone()),
+                    ..LockDependency::default()
+                },
+            );
+            continue;
+        }
+
+        if let Some(conan_pkg) = &dep.conan {
+            new_deps.insert(
+                name.clone(),
+                LockDependency {
+                    conan: Some(conan_pkg.clone()),
+                    ..LockDependency::default()
+                },
+            );
+            continue;
+        }
+
         let url = dep.git.as_deref().ok_or_else(|| {
             anyhow!(
-                "Dependency '{}' is missing a 'git' or 'path' source",
+                "Dependency '{}' is missing a 'git', 'path', 'vcpkg', or 'conan' source",
                 name
             )
         })?;
@@ -237,7 +235,7 @@ pub fn update_lock_for_project(
             .or(dep.rev.as_deref());
 
         let existing_dep = lock_data.dependencies.get(name);
-        let force_resolve = force_update_dep.map(|f| f == name).unwrap_or(true);
+        let force_resolve = force_update_dep.map(|f| f == name).unwrap_or(false);
 
         let needs_resolve = if version_req.is_some() {
             existing_dep.is_none()

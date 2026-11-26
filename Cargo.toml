@@ -12,7 +12,7 @@ documentation = "https://docs.rs/catch-cpp"
 readme = "README.md"
 keywords = ["cpp", "cmake", "cargo", "build-tool", "package-manager"]
 categories = ["command-line-utilities", "development-tools::build-utils"]
-exclude = [".github/"]
+exclude = [".github/", "examples/"]
 
 [lib]
 name = "catch"

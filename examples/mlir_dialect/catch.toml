@@ -1,0 +1,31 @@
+[package]
+name = "mlir_dialect"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "17"
+languages = ["CXX"]
+
+[llvm]
+mlir = true
+components = ["Support", "Core", "IR"]
+mlir_libs = ["MLIRAnalysis", "MLIRCallInterfaces", "MLIRIR", "MLIRParser", "MLIRPass", "MLIRTransforms"]
+
+[[llvm.tablegen]]
+td = "include/Toy/ToyDialect.td"
+output = "include/Toy/ToyDialect.h.inc"
+flags = ["--gen-dialect-decls"]
+target = "MLIRToyDialectIncGen"
+
+[[llvm.tablegen]]
+td = "include/Toy/ToyOps.td"
+output = "include/Toy/ToyOps.h.inc"
+flags = ["--gen-op-decls"]
+target = "MLIRToyOpsIncGen"
+
+[[llvm.tablegen]]
+td = "include/Toy/ToyOps.td"
+output = "include/Toy/ToyOps.cpp.inc"
+flags = ["--gen-op-defs"]
+target = "MLIRToyOpsImplIncGen"

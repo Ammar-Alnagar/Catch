@@ -1,0 +1,8 @@
+[package]
+name = "mylib"
+version = "0.1.0"
+type = "lib"
+
+[build]
+std = "20"
+flags = ["-Wall"]

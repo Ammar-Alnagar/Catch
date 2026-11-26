@@ -67,6 +67,10 @@ pub struct DependencyConfig {
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
+    pub vcpkg: Option<String>,
+    #[serde(default)]
+    pub conan: Option<String>,
+    #[serde(default)]
     pub tag: Option<String>,
     #[serde(default)]
     pub branch: Option<String>,
@@ -83,9 +87,35 @@ impl DependencyConfig {
         self.path.is_some()
     }
 
+    pub fn is_vcpkg(&self) -> bool {
+        self.vcpkg.is_some()
+    }
+
+    pub fn is_conan(&self) -> bool {
+        self.conan.is_some()
+    }
+
+    pub fn is_git(&self) -> bool {
+        self.git.is_some()
+    }
+
+    pub fn kind_label(&self) -> &'static str {
+        if self.path.is_some() {
+            "path"
+        } else if self.vcpkg.is_some() {
+            "vcpkg"
+        } else if self.conan.is_some() {
+            "conan"
+        } else {
+            "git"
+        }
+    }
+
     pub fn source_label(&self) -> &str {
         self.path
             .as_deref()
+            .or(self.vcpkg.as_deref())
+            .or(self.conan.as_deref())
             .or(self.git.as_deref())
             .unwrap_or("<missing source>")
     }
@@ -97,6 +127,52 @@ impl DependencyConfig {
             .or(self.rev.as_deref())
             .or(self.version.as_deref())
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TestConfig {
+    #[serde(default = "default_test_framework")]
+    pub framework: String,
+}
+
+fn default_test_framework() -> String {
+    "auto".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProfileConfig {
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub toolchain_file: Option<String>,
+    #[serde(default)]
+    pub system_name: Option<String>,
+    #[serde(default)]
+    pub system_processor: Option<String>,
+    #[serde(default)]
+    pub c_compiler: Option<String>,
+    #[serde(default)]
+    pub cxx_compiler: Option<String>,
+    #[serde(default)]
+    pub cuda_compiler: Option<String>,
+    #[serde(default)]
+    pub sysroot: Option<String>,
+    #[serde(default)]
+    pub flags: Vec<String>,
+    #[serde(default)]
+    pub defines: Vec<String>,
+    #[serde(default)]
+    pub cmake_args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableGenConfig {
+    pub td: String,
+    pub output: String,
+    #[serde(default)]
+    pub flags: Vec<String>,
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +205,8 @@ pub struct LlvmConfig {
     pub components: Vec<String>,
     #[serde(default)]
     pub mlir_libs: Vec<String>,
+    #[serde(default)]
+    pub tablegen: Vec<TableGenConfig>,
 }
 
 fn default_llvm_components() -> Vec<String> {
@@ -144,6 +222,10 @@ pub struct CatchConfig {
     pub dependencies: BTreeMap<String, DependencyConfig>,
     pub cuda: Option<CudaConfig>,
     pub llvm: Option<LlvmConfig>,
+    #[serde(default)]
+    pub test: Option<TestConfig>,
+    #[serde(default, alias = "profiles")]
+    pub profile: BTreeMap<String, ProfileConfig>,
 }
 
 fn default_build_config() -> BuildConfig {
@@ -372,25 +454,55 @@ pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
                     dep_name
                 )
             })?;
-            let has_git = dep.contains_key("git");
-            let has_path = dep.contains_key("path");
+            let source_count = ["git", "path", "vcpkg", "conan"]
+                .iter()
+                .filter(|key| dep.contains_key(**key))
+                .count();
 
-            if has_git == has_path {
+            if source_count != 1 {
                 return Err(anyhow!(
-                    "Validation error in {}: dependency '{}' must define exactly one of 'git' or 'path'",
+                    "Validation error in {}: dependency '{}' must define exactly one of 'git', 'path', 'vcpkg', or 'conan'",
                     file_name,
                     dep_name
                 ));
             }
 
-            if has_path {
+            if !dep.contains_key("git") {
                 for key in ["tag", "branch", "rev", "version"] {
                     if dep.contains_key(key) {
                         return Err(anyhow!(
-                            "Validation error in {}: path dependency '{}' cannot use '{}'",
+                            "Validation error in {}: {} dependency '{}' cannot use '{}'",
                             file_name,
+                            if dep.contains_key("path") {
+                                "path"
+                            } else if dep.contains_key("vcpkg") {
+                                "vcpkg"
+                            } else {
+                                "conan"
+                            },
                             dep_name,
                             key
+                        ));
+                    }
+                }
+            }
+
+            for source_key in ["vcpkg", "conan", "path", "git"] {
+                if let Some(val) = dep.get(source_key) {
+                    let s = val.as_str().ok_or_else(|| {
+                        anyhow!(
+                            "Validation error in {}: dependency '{}' key '{}' must be a string",
+                            file_name,
+                            dep_name,
+                            source_key
+                        )
+                    })?;
+                    if s.trim().is_empty() {
+                        return Err(anyhow!(
+                            "Validation error in {}: dependency '{}' key '{}' cannot be empty",
+                            file_name,
+                            dep_name,
+                            source_key
                         ));
                     }
                 }
@@ -429,9 +541,44 @@ pub fn parse_config(config_path: &Path) -> Result<CatchConfig> {
         }
     }
 
+    // Validate [test]
+    if let Some(test_val) = data.get("test") {
+        let test_tbl = test_val.as_table().ok_or_else(|| {
+            anyhow!("Validation error in {}: [test] must be a table", file_name)
+        })?;
+        if let Some(fw_val) = test_tbl.get("framework") {
+            let line_num = find_key_line_in_toml(&content, "framework", Some("test"));
+            let loc = line_num.map(|l| format!(" line {}", l)).unwrap_or_default();
+            let fw = fw_val.as_str().ok_or_else(|| {
+                anyhow!(
+                    "Validation error in {} in [test]{} key 'framework': must be a string",
+                    file_name,
+                    loc
+                )
+            })?;
+            let allowed = ["auto", "ctest", "googletest", "catch2", "doctest"];
+            if !allowed.contains(&fw) {
+                return Err(anyhow!(
+                    "Validation error in {} in [test]{} key 'framework': Unsupported test framework '{}'. Allowed: auto, ctest, googletest, catch2, doctest",
+                    file_name,
+                    loc,
+                    fw
+                ));
+            }
+        }
+    }
+
     // Deserialization
     let mut config: CatchConfig = toml::from_str(&content)
         .map_err(|e| anyhow!("Failed to parse config {}: {}", file_name, e))?;
+
+    // Check single-package dependency conflicts
+    let dep_specs: Vec<(String, String, DependencyConfig)> = config
+        .dependencies
+        .iter()
+        .map(|(name, dep)| (config.package.name.clone(), name.clone(), dep.clone()))
+        .collect();
+    crate::deps::detect_dependency_conflicts(&dep_specs)?;
 
     // Default cuda section if CUDA language is specified in build languages but no [cuda] table
     if config.build.languages.contains(&"CUDA".to_string()) && config.cuda.is_none() {

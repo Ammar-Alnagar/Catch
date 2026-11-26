@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.24)
+project(vecmath LANGUAGES CXX)
+add_library(vecmath STATIC src/vecmath.cpp)
+target_include_directories(vecmath PUBLIC include)
+target_compile_features(vecmath PUBLIC cxx_std_20)

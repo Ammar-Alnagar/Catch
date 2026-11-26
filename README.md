@@ -13,31 +13,29 @@ With `catch`, you no longer need to write complex `CMakeLists.txt` boilerplate b
 - [Quick Start](#quick-start)
 - [Command Reference](#command-reference)
 - [Configuration Reference (`catch.toml`)](#configuration-reference-catchtoml)
-- [Detailed Usage Examples & Use Cases](#detailed-usage-examples--use-cases)
-  - [1. Creating and Running a Basic C++ Binary Project](#1-creating-and-running-a-basic-c-binary-project)
-  - [2. Creating a C++ Static/Shared Library Project](#2-creating-a-c-staticshared-library-project)
-  - [3. Managing External Git Dependencies (`catch add`, `catch update`, `catch remove`)](#3-managing-external-git-dependencies-catch-add-catch-update-catch-remove)
-  - [4. Writing and Executing Unit Tests (`catch test`)](#4-writing-and-executing-unit-tests-catch-test)
-  - [5. CUDA Project Development (`catch new --cuda`)](#5-cuda-project-development-catch-new---cuda)
-  - [6. LLVM and MLIR Compiler Projects (`catch new --mlir`)](#6-llvm-and-mlir-compiler-projects-catch-new---mlir)
-  - [7. Automated Markdown Documentation Generation (`catch docs`)](#7-automated-markdown-documentation-generation-catch-docs)
-  - [8. System Toolchain Diagnostic Check (`catch doctor`)](#8-system-toolchain-diagnostic-check-catch-doctor)
-  - [9. Building Existing CMake Projects (`catch cmake`)](#9-building-existing-cmake-projects-catch-cmake)
+- [Detailed Usage Examples](#detailed-usage-examples)
+- [Comparison: Catch vs Alternatives](#comparison-catch-vs-alternatives)
+- [Contributing](#contributing)
 - [License](#license)
 
 ---
 
 ## Features
 
-- **Cargo-like Workflow**: Simple CLI for creating, building, running, testing, and cleaning C++ projects.
-- **Declarative Configuration**: Manage all settings in `catch.toml` without touching `CMakeLists.txt`.
-- **Existing CMake Support**: Detect and build existing CMake projects (`catch cmake`) without requiring `catch.toml`.
-- **Ninja or Make Backends**: Use Ninja when available, fall back to Make, or choose explicitly with `--generator make` / `[build].generator`. Existing `build/` directories keep their configured generator.
-- **Git Dependency Management**: Add git dependencies with precise refs (`--tag`, `--branch`, `--rev`), target overrides, and deterministic locking (`catch.lock`).
-- **Built-in Testing**: Automated CTest test suite generation for files placed under `tests/*.cpp`.
-- **CUDA & LLVM/MLIR Support**: First-class flags for GPU acceleration and compiler construction.
-- **Doc Generation**: Extract project layout, settings, targets, and dependencies directly into `docs/PROJECT.md`.
-- **Doctor Diagnostic**: Quickly verify system dependencies (`cmake`, `ninja`, `git`, `nvcc`) and configured LLVM/MLIR directory paths.
+- **Cargo-like Workflow** – Simple CLI for creating, building, running, testing, and cleaning C++ projects.
+- **Declarative Configuration** – All settings in `catch.toml`; never touch `CMakeLists.txt` by hand.
+- **Existing CMake Support** – Build existing CMake projects with `catch cmake` without a `catch.toml`.
+- **Ninja / Make Backends** – Prefers Ninja when available; falls back to Make. Existing `build/` directories keep their configured generator.
+- **Dependency Management** – Git deps with precise refs, local path deps, vcpkg and Conan binary packages, deterministic locking (`catch.lock`), global source cache (`~/.cache/catch`).
+- **Test Framework Auto-Discovery** – CTest (default), GoogleTest, Catch2, and doctest — discovered from dep names, include headers, or an explicit `[test]` section.
+- **CUDA & LLVM/MLIR** – Named GPU arch presets (`ampere`, `hopper`, …), separable compilation, TableGen pipelines, automatic MLIR library wiring.
+- **Workspace Support** – Multi-package workspaces (like Cargo workspaces) with glob expansion, exclude lists, and topological build ordering.
+- **Watch Mode** – `catch watch` rebuilds on source/config changes (stdlib polling, no extra deps).
+- **IDE Integration** – `catch ide vscode` / `catch ide clion` generate ready-to-use workspace files and `compile_commands.json`.
+- **Cross-Compilation Profiles** – Named `[profile.*]` sections with toolchain, sysroot, and compiler overrides.
+- **CMakeLists.txt Eject** – `catch eject` stops catch from regenerating `CMakeLists.txt` for full CMake control.
+- **Doctor Diagnostic** – `catch doctor` checks cmake, ninja, git, nvcc, vcpkg, conan, llvm-config, mlir-opt with actionable hints.
+- **Doc Generation** – `catch docs` extracts layout, settings, targets, and dependencies into `docs/PROJECT.md`.
 
 ---
 
@@ -45,22 +43,34 @@ With `catch`, you no longer need to write complex `CMakeLists.txt` boilerplate b
 
 ### Requirements
 
-- Rust (Cargo) 1.70+
-- CMake 3.20+
-- Ninja (recommended) or Make (fallback)
-- Git (for dependency management)
+| Tool | Minimum Version | Notes |
+|------|----------------|-------|
+| **Rust** / Cargo | **1.88** | Required to build catch |
+| **CMake** | **3.24** | Required at runtime |
+| **Ninja** | **1.10** (recommended) | Falls back to Make |
+| **Git** | any recent | Required for git dependencies |
+| **nvcc** | ≥ 11.0 | Only for CUDA projects |
+| **llvm-config** | ≥ 16 | Only for LLVM/MLIR projects |
 
-### Install Locally
-
-Clone the repository and install using `cargo`:
+### Install from crates.io
 
 ```sh
-git clone https://github.com/your-org/catch.git
-cd catch
+cargo install catch-cpp
+```
+
+> The crate is published as `catch-cpp` (the name `catch` was taken); the binary installed on your PATH is still named `catch`.
+
+### Install from Source
+
+```sh
+git clone https://github.com/Ammar-Alnagar/Catch.git
+cd Catch
 cargo install --path .
 ```
 
-This compiles and registers the `catch` executable globally on your system PATH.
+### Pre-built Binaries
+
+Pre-built binaries for Linux (x86-64, arm64), macOS (x86-64, arm64), and Windows (x86-64) are available on the [GitHub Releases page](https://github.com/Ammar-Alnagar/Catch/releases). Download, extract, and place `catch` on your PATH.
 
 ---
 
@@ -89,677 +99,458 @@ catch docs
 
 ## Command Reference
 
-`catch` provides a set of intuitive subcommands:
+### `catch new <name> [options]`
 
-### `catch new <name> [--cuda] [--mlir] [--force]`
-Creates a new C++ project in a directory named `<name>`.
-- `--cuda`: Configures the project for CUDA support (adds `CUDA` language, `[cuda]` section, and a single `src/main.cu`).
-- `--mlir`: Configures the project for LLVM/MLIR support (adds `[llvm]` section and MLIR context template).
-- `--force`, `-f`: Overwrites existing files in the directory without interactive confirmation.
+Creates a new C++ project directory.
 
-### `catch build [--release] [--generator auto|ninja|make] [-j N] [--target NAME] [--verbose]`
-Generates `CMakeLists.txt` (if missing or outdated) and compiles the project using CMake with the selected backend.
-- `--release`: Compiles with release optimizations (`CMAKE_BUILD_TYPE=Release`).
-- `--generator`: Chooses the CMake generator. `auto` prefers Ninja and falls back to Make; `ninja` and `make` force a backend.
-- `-j`, `--jobs`: Number of parallel build jobs.
-- `-t`, `--target`: Build a specific CMake target instead of the default target.
-- `--verbose`, `-v`: Enables verbose output from build tools.
+| Option | Description |
+|--------|-------------|
+| `--cuda` | Add CUDA support (`[cuda]` section, `src/main.cu`) |
+| `--mlir` | Add LLVM/MLIR support (`[llvm]` section, MLIR context template) |
+| `--lib` | Create a library project (`type = "lib"`) instead of a binary |
+| `--template <name>` | Scaffold a template: `basic` (default), `kernel` (CUDA kernel), `inference` (bias+ReLU), `dialect` (MLIR dialect), `pass` (MLIR pass) |
+| `--ide <name>` | Generate IDE files: `vscode` or `clion` |
+| `-f, --force` | Overwrite existing files |
 
-If `build/` already exists, `catch` reuses its configured generator. Requesting a different generator fails with a clear message instead of letting CMake produce a confusing error. Run `catch clean` before switching backends.
+```sh
+catch new my_kernel --cuda --template kernel
+catch new my_dialect --mlir --template dialect
+catch new mylib --lib --ide vscode
+```
 
-### `catch run [--release] [--generator auto|ninja|make] [-j N] [--verbose] [-- <args...>]`
-Builds and runs the binary executable (only for `type = "bin"` packages). Arguments following `--` are passed directly to the compiled executable.
-- Example: `catch run -- --flag value input.txt`
+### `catch init [path] [options]`
 
-### `catch test [--release] [--generator auto|ninja|make] [-j N] [--verbose]`
-Builds the project and executes the test suite using CTest. Each `.cpp` file in `tests/` is compiled as a separate test binary.
+Initialises a catch project **in an existing directory** (non-destructive). Accepts the same `--cuda`, `--mlir`, `--lib`, `--template`, and `--ide` flags as `catch new`.
 
-### `catch clean`
-Deletes the `build/` directory and compiled artifacts.
+```sh
+cd existing_project
+catch init            # initialise in current dir
+catch init ./subdir   # initialise in a subdirectory
+```
 
-### `catch add <url> [--tag T | --branch B | --rev R] [--name N] [--target X::Y]`
-Adds a git dependency to `catch.toml` and locks the commit hash in `catch.lock`.
-- `url`: Repository Git URL (e.g. `https://github.com/fmtlib/fmt.git`).
-- `--tag`, `-t`: Specify a Git tag.
-- `--branch`, `-b`: Specify a Git branch.
-- `--rev`, `-r`: Specify an exact Git revision/commit hash.
-- `--name`, `-n`: Dependency name override (defaults to repository name).
-- `--target`: CMake target name override (e.g. `fmt::fmt` or `nlohmann_json::nlohmann_json`).
+### `catch build [options]`
+
+Generates `CMakeLists.txt` and compiles the project.
+
+| Option | Description |
+|--------|-------------|
+| `--release` | Build with `CMAKE_BUILD_TYPE=Release` |
+| `--profile <name>` | Use a named cross-compilation profile from `[profile.<name>]` |
+| `-p, --package <name>` | Build only the named workspace member |
+| `--generator auto\|ninja\|make` | Override the CMake generator |
+| `-j <N>` | Parallel build jobs |
+| `--target <name>` | CMake target to build |
+| `--reconfigure` | Force CMake reconfigure (delete `build/CMakeCache.txt`) |
+| `--keep-cmake` | Do not regenerate `CMakeLists.txt` even if `catch.toml` is newer |
+| `--verbose` | Show full build output |
+
+```sh
+catch build --release
+catch build --profile arm --release
+catch build -p mylib
+```
+
+### `catch run [options] [-- <args>]`
+
+Builds then runs the project binary. Passes `--release`, `--profile`, `-p/--package`, and `-j` through to build; any arguments after `--` are forwarded to the executable.
+
+```sh
+catch run -- --input data.bin
+catch run --release -p app
+```
+
+### `catch test [options]`
+
+Builds and runs the CTest suite.
+
+```sh
+catch test
+catch test --release -p mylib
+```
+
+### `catch watch [options]`
+
+Watches source files and `catch.toml` for changes, then rebuilds automatically.
+
+| Option | Description |
+|--------|-------------|
+| `--test` | Run `catch test` after each successful build |
+| `--run` | Run the binary after each successful build |
+| `--interval <ms>` | Polling interval in milliseconds (default: 500) |
+| `--release` | Build in release mode while watching |
+
+```sh
+catch watch
+catch watch --test --interval 1000
+```
+
+### `catch clean [options]`
+
+Removes the `build/` directory. With `--cache`, also deletes the global source cache (`~/.cache/catch`).
+
+```sh
+catch clean
+catch clean --cache
+```
+
+### `catch add <url-or-spec> [options]`
+
+Adds an external dependency and updates `catch.toml` and `catch.lock`.
+
+| Option | Description |
+|--------|-------------|
+| `--tag <tag>` | Pin to a git tag |
+| `--branch <branch>` | Track a git branch |
+| `--rev <sha>` | Pin to a specific commit |
+| `--target <cmake-target>` | CMake link target (e.g. `fmt::fmt`) |
+| `--vcpkg <pkg-name>` | Add a vcpkg binary package instead of a git dep |
+| `--conan <pkg/version>` | Add a Conan binary package |
+
+```sh
+catch add https://github.com/fmtlib/fmt.git --tag 10.1.1 --target fmt::fmt
+catch add --vcpkg boost-filesystem
+catch add --conan fmt/10.2.1
+```
 
 ### `catch remove <name>`
-Removes a dependency from `catch.toml` and deletes its locked entry in `catch.lock`.
+
+Removes a dependency from `catch.toml` and `catch.lock`.
 
 ### `catch update [name]`
-Re-resolves git commit hashes for specified dependency (or all dependencies if no name given) and updates `catch.lock`.
 
-### `catch docs [--stdout]`
-Generates Markdown project documentation summarizing metadata, source layout, targets, dependencies, and settings.
-- `--stdout`: Output generated Markdown to `stdout` instead of saving to `docs/PROJECT.md`.
+Re-resolves dependency refs (re-runs git fetch, updates `catch.lock`). Omit `name` to update all.
+
+### `catch deps`
+
+Lists all project dependencies with their kind (git/path/vcpkg/conan), source, and locked ref.
+
+```
+NAME       KIND    SOURCE                                     REF
+fmt        git     https://github.com/fmtlib/fmt.git         10.1.1 (locked: a3370fc)
+mylib      path    ../mylib                                   -
+boost      vcpkg   boost-filesystem                          -
+```
+
+### `catch eject`
+
+Sets `generate_cmakelists = false` in `catch.toml` so `catch` stops overwriting `CMakeLists.txt`. Use this for advanced CMake customisation.
+
+```sh
+catch eject
+# Now edit CMakeLists.txt freely — catch will never overwrite it
+```
+
+### `catch ide <vscode|clion>`
+
+Generates IDE-specific workspace files in the current project.
+
+- **`vscode`** – Creates `.vscode/settings.json`, `.vscode/c_cpp_properties.json`, `.vscode/tasks.json`, `.vscode/launch.json`, and sets `CMAKE_EXPORT_COMPILE_COMMANDS=ON`.
+- **`clion`** – Creates `.idea/cmake.xml` with the project's CMake settings.
+
+```sh
+catch ide vscode
+catch ide clion
+```
+
+### `catch docs`
+
+Extracts project layout, settings, targets, dependencies, and source symbols into `docs/PROJECT.md`.
 
 ### `catch doctor`
-Runs diagnostic checks on required and optional tools (`cmake`, `ninja`, `make`, `git`, `nvcc`) and validates configured LLVM/MLIR build paths.
 
-### `catch cmake [path] [--release] [-t, --target <name>] [--build-dir <dir>] [--generator auto|ninja|make] [-j N] [-- <cmake_args...>]`
-Detects an existing `CMakeLists.txt` (in current directory, parent directories, or specified path) and builds it using CMake without requiring `catch.toml`.
-- `path`: Path to directory containing `CMakeLists.txt` or `CMakeLists.txt` file itself (defaults to current directory, traversing upwards if not found).
-- `--release`: Compiles in Release mode (`CMAKE_BUILD_TYPE=Release`).
-- `-t`, `--target`: Specific CMake target to compile.
-- `--build-dir`: Build output directory (default: `build`).
-- `--generator`: Chooses the CMake generator (`auto`, `ninja`, or `make`).
-- `-j`, `--jobs`: Number of parallel build jobs.
-- `-- <cmake_args...>`: Arbitrary extra arguments passed directly to CMake configuration.
+Checks all required and optional toolchain components:
+
+```
+[✓] cmake        FOUND (3.28.1)
+[✓] ninja        FOUND (1.11.1)
+[✓] git          FOUND (2.43.0)
+[✓] nvcc         FOUND (12.3)
+[✓] llvm-config  FOUND (17.0.6)
+[✓] mlir-opt     FOUND
+[!] vcpkg        MISSING (optional) — install from https://github.com/microsoft/vcpkg
+[!] conan        MISSING (optional) — pip install conan
+```
+
+### `catch cmake [path] [options]`
+
+Builds an **existing** CMake project (no `catch.toml` required). Discovers `CMakeLists.txt` in the current or parent directories.
+
+```sh
+catch cmake                # current dir
+catch cmake ./libs/legacy  # explicit path
+catch cmake -- -DFOO=ON    # extra CMake args
+```
 
 ---
 
 ## Configuration Reference (`catch.toml`)
 
-All project behavior is configured inside `catch.toml`. Here is a complete breakdown of supported sections and keys:
-
 ### `[package]`
-Defines basic package metadata.
-- `name` *(string, required)*: The project name and target executable/library name.
-- `version` *(string, default: `"0.1.0"`)*: Package version.
-- `type` *(string, default: `"bin"`)*: Package type (`"bin"` for executables, `"lib"` for static/shared libraries).
 
 ```toml
 [package]
-name = "my_project"
-version = "1.0.0"
-type = "bin"
+name    = "my_project"      # Required. Must be a valid C identifier.
+version = "0.1.0"
+type    = "bin"             # "bin" (default) | "lib" | "shared-lib"
 ```
 
 ### `[build]`
-Defines build settings and flags.
-- `std` *(string, default: `"20"`)*: C++ standard version (e.g. `"17"`, `"20"`, `"23"`).
-- `flags` *(list of strings, default: `[]`)*: Compiler flags for all build types (e.g. `["-Wall", "-Wextra"]`).
-- `defines` *(list of strings, default: `[]`)*: Preprocessor macro definitions (e.g. `["ENABLE_LOGGING", "BUFFER_SIZE=1024"]`).
-- `release_flags` *(list of strings, default: `["-O2"]`)*: Additional compiler flags used during release builds.
-- `languages` *(list of strings, default: `["CXX"]`)*: Languages required by CMake (`"C"`, `"CXX"`, `"CUDA"`).
-- `generator` *(string, default: `"auto"`)*: Build backend preference: `"auto"` (Ninja, then Make), `"ninja"`, or `"make"`.
-- `jobs` *(integer, optional)*: Default number of parallel build jobs. Overridden by `-j`/`--jobs`.
 
 ```toml
 [build]
-std = "20"
-flags = ["-Wall", "-Wextra"]
-defines = ["DEBUG_MODE"]
-release_flags = ["-O3", "-DNDEBUG"]
-languages = ["CXX"]
-generator = "auto"
-jobs = 8
+std               = "20"              # C++ standard (14, 17, 20, 23)
+flags             = ["-Wall", "-Wextra"]
+defines           = ["FOO=1", "BAR"]
+release_flags     = ["-O3", "-DNDEBUG"]
+languages         = ["CXX"]          # ["CXX", "CUDA", "C"]
+generator         = "ninja"          # "auto" (default) | "ninja" | "make"
+jobs              = 8                # parallel build jobs
+cmake_args        = ["-DFOO=ON"]     # extra CMake configure args
+generate_cmakelists = true           # set false after `catch eject`
 ```
 
 ### `[dependencies]`
-Table specifying external git dependencies brought in via CMake `FetchContent`.
-- `git` *(string, required)*: Git clone URL.
-- `tag` *(string, optional)*: Git tag name.
-- `branch` *(string, optional)*: Git branch name.
-- `rev` *(string, optional)*: Git revision / commit hash.
-- `target` *(string, optional)*: CMake target to link against (defaults to `<dep_name>::<dep_name>`).
+
+Each dependency is a TOML table key. Exactly one source field is required:
 
 ```toml
 [dependencies]
+
+# Git dependency (pinned to tag)
 fmt = { git = "https://github.com/fmtlib/fmt.git", tag = "10.1.1", target = "fmt::fmt" }
-nlohmann_json = { git = "https://github.com/nlohmann/json.git", tag = "v3.11.2", target = "nlohmann_json::nlohmann_json" }
+
+# Git dependency (pinned to branch)
+spdlog = { git = "https://github.com/gabime/spdlog.git", branch = "v1.x" }
+
+# Local path dependency
+mylib = { path = "../mylib" }
+
+# vcpkg binary package
+boost = { vcpkg = "boost-filesystem" }
+
+# Conan binary package
+zlib = { conan = "zlib/1.3.1" }
 ```
 
+Fields for git deps: `git`, `tag`, `branch`, `rev`, `version`, `target`.
+
+### `[test]`
+
+```toml
+[test]
+framework = "auto"   # "auto" (detect) | "ctest" | "googletest" | "catch2" | "doctest"
+```
+
+Auto-detection order: `[test].framework` → dep names → `#include` headers in `tests/*.cpp`.
+
 ### `[cuda]`
-*(Optional)* CUDA compilation settings. Automatically populated when running `catch new --cuda`.
-- `arch` *(list of strings, default: `["native"]`)*: CUDA target architecture architectures (e.g. `["native"]` or `["75", "80", "86"]`).
-- `std` *(string, default: `"17"`)*: CUDA C++ standard version.
-- `flags` *(list of strings, default: `[]`)*: NVCC flags (e.g. `["--expt-relaxed-constexpr"]`).
-- `separable` *(boolean, default: `false`)*: Enables `CUDA_SEPARABLE_COMPILATION`.
 
 ```toml
 [cuda]
-arch = ["native"]
-std = "17"
-flags = ["--expt-relaxed-constexpr"]
-separable = false
+arch       = ["ampere"]   # named presets or numeric: "75", "80", "86", "90"
+                          # presets: volta, turing, ampere, jetson/orin, ada/lovelace, hopper, blackwell, all, native, auto
+std        = "17"
+flags      = ["-lineinfo"]
+separable  = false        # separable compilation
 ```
 
 ### `[llvm]`
-*(Optional)* LLVM and MLIR integration settings. Automatically populated when running `catch new --mlir`.
-- `dir` *(string, optional)*: Path to CMake configuration directory inside LLVM build (`/path/to/llvm-build/lib/cmake/llvm`).
-- `mlir_dir` *(string, optional)*: Path to CMake configuration directory inside MLIR build (`/path/to/llvm-build/lib/cmake/mlir`).
-- `mlir` *(boolean, default: `false`)*: Enables MLIR CMake targets.
-- `components` *(list of strings, default: `["Support", "Core"]`)*: LLVM components to link.
-- `mlir_libs` *(list of strings, default: `[]`)*: MLIR libraries to link (e.g. `["MLIRIR", "MLIRParser", "MLIRSupport"]`).
 
 ```toml
 [llvm]
-dir = "/usr/lib/cmake/llvm"
-mlir_dir = "/usr/lib/cmake/mlir"
-mlir = true
-components = ["Support", "Core", "ExecutionEngine"]
-mlir_libs = ["MLIRIR", "MLIRParser", "MLIRSupport"]
+dir        = "/opt/llvm/lib/cmake/llvm"   # LLVM_DIR
+mlir_dir   = "/opt/llvm/lib/cmake/mlir"  # MLIR_DIR (inferred from dir if omitted)
+mlir       = true
+components = ["Support", "Core", "IR"]
+mlir_libs  = ["MLIRIR", "MLIRPass", "MLIRTransforms"]
+
+[[llvm.tablegen]]
+td     = "include/MyDialect.td"
+output = "MyDialect.h.inc"
+flags  = ["--gen-op-decls"]
+target = "MLIRMyDialectOpsIncGen"      # optional CMake target name
 ```
+
+### `[profile.<name>]` — Cross-Compilation
+
+```toml
+[profile.arm]
+system_name      = "Linux"
+system_processor = "aarch64"
+c_compiler       = "aarch64-linux-gnu-gcc"
+cxx_compiler     = "aarch64-linux-gnu-g++"
+cuda_compiler    = ""                     # optional
+sysroot          = "/sysroot/aarch64"
+toolchain_file   = ""                     # optional — overrides all other fields
+flags            = ["-march=armv8-a"]
+defines          = ["ARM_BUILD"]
+cmake_args       = ["-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY"]
+```
+
+Use with `catch build --profile arm`.
+
+### `[workspace]` — Multi-Package Projects
+
+```toml
+[workspace]
+members         = ["app", "lib", "packages/*"]  # exact paths or trailing /* globs
+default_members = ["app"]                        # built when no -p is given
+exclude         = ["packages/experimental"]
+```
+
+Each member directory must contain its own `catch.toml`.
 
 ---
 
-## Detailed Usage Examples & Use Cases
+## Detailed Usage Examples
 
-### 1. Creating and Running a Basic C++ Binary Project
+### 1. Basic C++ Binary
 
-#### Step 1: Create Project
 ```sh
 catch new hello_world
 cd hello_world
-```
-
-#### Generated Structure:
-```
-hello_world/
-├── catch.toml
-├── .gitignore
-└── src/
-    └── main.cpp
-```
-
-#### File Contents:
-`catch.toml`:
-```toml
-[package]
-name = "hello_world"
-version = "0.1.0"
-type = "bin"
-
-[build]
-std = "20"
-flags = []
-defines = []
-release_flags = ["-O2"]
-languages = ["CXX"]
-```
-
-`src/main.cpp`:
-```cpp
-#include <iostream>
-
-int main() {
-    std::cout << "Hello, World!" << std::endl;
-    return 0;
-}
-```
-
-#### Step 2: Build and Run
-```sh
 catch build
 catch run
 ```
 
-#### Output:
-```text
-Hello, World!
-```
-
-#### Passing Runtime Arguments:
-```sh
-catch run -- --greeting "Hello C++" --count 3
-```
-
----
-
-### 2. Creating a C++ Static/Shared Library Project
-
-`catch` can build reusable libraries for C++ projects.
-
-#### Step 1: Initialize Project & Edit `catch.toml`
-Create a project and set `type = "lib"` in `catch.toml`:
+### 2. Library Project
 
 ```sh
-catch new my_math_lib
-cd my_math_lib
+catch new mylib --lib
+cd mylib
+catch build
 ```
 
-Modify `catch.toml`:
+### 3. CUDA Kernel Project
+
+```sh
+catch new vec_add --cuda --template kernel
+cd vec_add
+catch build
+catch run
+```
+
+The generated `catch.toml` will contain:
+
 ```toml
-[package]
-name = "my_math_lib"
-version = "1.0.0"
-type = "lib"
-
-[build]
-std = "20"
-flags = ["-Wall"]
-defines = []
-release_flags = ["-O3"]
-languages = ["CXX"]
-```
-
-#### Step 2: Add Header and Source Files
-Create `include/math_utils.hpp` and `src/math_utils.cpp`:
-
-`include/math_utils.hpp`:
-```cpp
-#ifndef MATH_UTILS_HPP
-#define MATH_UTILS_HPP
-
-namespace math {
-    int add(int a, int b);
-    int multiply(int a, int b);
-}
-
-#endif
-```
-
-`src/math_utils.cpp`:
-```cpp
-#include "math_utils.hpp"
-
-namespace math {
-    int add(int a, int b) { return a + b; }
-    int multiply(int a, int b) { return a * b; }
-}
-```
-
-#### Step 3: Build the Library
-```sh
-catch build --release
-```
-`catch` generates a CMake configuration building `libmy_math_lib.a` (or `.lib` on Windows) inside `build/`.
-
----
-
-### 3. Managing External Git Dependencies (`catch add`, `catch update`, `catch remove`)
-
-`catch` provides integrated dependency management wrapping CMake's `FetchContent` and maintaining commit hashes in `catch.lock`.
-
-#### Step 1: Add Dependencies
-Add `fmt` and `nlohmann_json`:
-
-```sh
-catch add https://github.com/fmtlib/fmt.git --tag 10.1.1 --target fmt::fmt
-catch add https://github.com/nlohmann/json.git --tag v3.11.2 --target nlohmann_json::nlohmann_json
-```
-
-#### Resulting `catch.toml`:
-```toml
-[package]
-name = "demo_app"
-version = "0.1.0"
-type = "bin"
-
-[build]
-std = "20"
-flags = []
-defines = []
-release_flags = ["-O2"]
-languages = ["CXX"]
-
-[dependencies]
-fmt = { git = "https://github.com/fmtlib/fmt.git", tag = "10.1.1", target = "fmt::fmt" }
-nlohmann_json = { git = "https://github.com/nlohmann/json.git", tag = "v3.11.2", target = "nlohmann_json::nlohmann_json" }
-```
-
-#### Generated `catch.lock`:
-```toml
-# Generated by catch. Do not edit directly.
-[dependencies.fmt]
-commit = "a3370fc305e0281b32d2c16c3104617150a58145"
-
-[dependencies.nlohmann_json]
-commit = "9bccb39e2a0174c10d401311be6f1c4df27c95a2"
-```
-
-#### Step 2: Use Dependencies in Code (`src/main.cpp`)
-```cpp
-#include <fmt/core.h>
-#include <nlohmann/json.hpp>
-#include <iostream>
-
-int main() {
-    nlohmann::json j = {{"project", "catch"}, {"status", "awesome"}};
-    fmt::print("JSON output: {}\n", j.dump());
-    return 0;
-}
-```
-
-#### Step 3: Updating or Removing Dependencies
-Update `fmt` to re-resolve the latest commit hash for its tag/branch:
-```sh
-catch update fmt
-```
-
-Remove a dependency:
-```sh
-catch remove nlohmann_json
-```
-
----
-
-### 4. Writing and Executing Unit Tests (`catch test`)
-
-`catch` automatically turns any `.cpp` file placed inside the `tests/` directory into a separate test executable registered with CTest.
-
-#### Step 1: Project Setup
-```sh
-catch new test_demo
-cd test_demo
-mkdir tests
-```
-
-#### Step 2: Create Test Files
-Create `tests/test_math.cpp`:
-```cpp
-#include <cassert>
-#include <iostream>
-
-int add(int a, int b) { return a + b; }
-
-int main() {
-    assert(add(2, 3) == 5);
-    assert(add(-1, 1) == 0);
-    std::cout << "Math tests passed!" << std::endl;
-    return 0;
-}
-```
-
-Create `tests/test_strings.cpp`:
-```cpp
-#include <cassert>
-#include <string>
-
-int main() {
-    std::string s = "catch";
-    assert(s.length() == 5);
-    return 0;
-}
-```
-
-#### Step 3: Run Tests
-```sh
-catch test
-```
-
-#### CTest Output:
-```text
-Test project /path/to/test_demo/build
-    Start 1: test_math
-1/2 Test #1: test_math ........................   Passed    0.00 sec
-    Start 2: test_strings
-2/2 Test #2: test_strings .....................   Passed    0.00 sec
-
-100% tests passed, 0 tests failed out of 2
-```
-
----
-
-### 5. CUDA Project Development (`catch new --cuda`)
-
-`catch` supports GPU development using NVIDIA CUDA.
-
-#### Step 1: Create CUDA Project
-```sh
-catch new cuda_app --cuda
-cd cuda_app
-```
-
-#### Generated Layout:
-```
-cuda_app/
-├── catch.toml
-├── .gitignore
-└── src/
-    └── main.cu
-```
-
-#### Configured `catch.toml`:
-```toml
-[package]
-name = "cuda_app"
-version = "0.1.0"
-type = "bin"
-
-[build]
-std = "20"
-flags = []
-defines = []
-release_flags = ["-O2"]
-languages = ["CXX", "CUDA"]
-
 [cuda]
 arch = ["native"]
-std = "17"
-flags = []
+std  = "17"
 ```
 
-#### Sample program (`src/main.cu`):
-```cuda
-#include <cstdio>
-#include <cuda_runtime.h>
+### 4. MLIR Dialect Scaffold
 
-__global__ void hello_kernel() {
-    printf("Hello from GPU thread %d\n", threadIdx.x);
-}
-
-int main() {
-    hello_kernel<<<1, 1>>>();
-    cudaDeviceSynchronize();
-    return 0;
-}
-```
-
-#### Build and Run:
 ```sh
+catch new toy_dialect --mlir --template dialect
+cd toy_dialect
 catch build
-catch run
 ```
 
----
+This creates `.td` files, a dialect header/source, and wires up `mlir_tablegen()` in `CMakeLists.txt`.
 
-### 6. LLVM and MLIR Compiler Projects (`catch new --mlir`)
+### 5. Workspace (Monorepo)
 
-`catch` streamlines building LLVM and MLIR compiler plugins and tooling.
-
-#### Step 1: Create MLIR Project
 ```sh
-catch new mlir_compiler --mlir
-cd mlir_compiler
+mkdir myworkspace && cd myworkspace
+cat > catch.toml <<'EOF'
+[workspace]
+members = ["app", "lib"]
+EOF
+
+catch new lib --lib
+catch new app
+# Edit app/catch.toml to add: [dependencies.lib] path = "../lib"
+
+catch build          # builds lib then app
+catch build -p app   # build only app
 ```
 
-#### Configured `catch.toml`:
+### 6. Watch Mode
+
+```sh
+catch watch           # rebuild on any .cpp/.h/catch.toml change
+catch watch --test    # rebuild + rerun tests
+```
+
+### 7. Cross-Compilation
+
+Add a profile to `catch.toml`:
+
 ```toml
-[package]
-name = "mlir_compiler"
-version = "0.1.0"
-type = "bin"
-
-[build]
-std = "20"
-flags = []
-defines = []
-release_flags = ["-O2"]
-languages = ["CXX"]
-
-[llvm]
-dir = "/path/to/llvm-build/lib/cmake/llvm"
-mlir_dir = "/path/to/llvm-build/lib/cmake/mlir"
-mlir = true
-components = ["Support", "Core"]
-mlir_libs = ["MLIRIR", "MLIRParser", "MLIRSupport"]
+[profile.arm]
+system_name  = "Linux"
+cxx_compiler = "aarch64-linux-gnu-g++"
 ```
 
-#### Update Paths & Code (`src/main.cpp`):
-Set `dir` and `mlir_dir` in `catch.toml` to your local LLVM/MLIR installation/build directories.
+Then:
 
-`src/main.cpp`:
-```cpp
-#include "mlir/IR/MLIRContext.h"
-#include "mlir/IR/BuiltinOps.h"
-#include <iostream>
-
-int main() {
-    mlir::MLIRContext context;
-    std::cout << "MLIR Context initialized successfully!" << std::endl;
-    return 0;
-}
-```
-
-#### Build and Run:
 ```sh
+catch build --profile arm --release
+```
+
+### 8. IDE Integration
+
+```sh
+catch ide vscode      # creates .vscode/ with CMake, build, and debug config
+catch ide clion       # creates .idea/cmake.xml
+```
+
+### 9. vcpkg / Conan Dependencies
+
+```toml
+[dependencies.fmt]
+vcpkg  = "fmt"
+target = "fmt::fmt"
+
+[dependencies.zlib]
+conan = "zlib/1.3.1"
+```
+
+```sh
+# Then build — catch detects toolchain files automatically
 catch build
-catch run
 ```
+
+### 10. GoogleTest Integration
+
+```toml
+[test]
+framework = "googletest"
+```
+
+Or add a dep named `googletest` and catch auto-wires `gtest_discover_tests()`.
 
 ---
 
-### 7. Automated Markdown Documentation Generation (`catch docs`)
+## Comparison: Catch vs Alternatives
 
-Keep your project documentation in sync with your codebase without manual editing.
+| Feature | **Catch** | xmake | Meson | Pure CMake |
+|---------|-----------|-------|-------|-----------|
+| Config format | TOML | Lua | Python-DSL | CMake DSL |
+| CUDA named presets | ✅ | ✅ | ❌ | Manual |
+| MLIR TableGen wiring | ✅ | ❌ | ❌ | Manual |
+| Deterministic lock file | ✅ | ❌ | ❌ | ❌ |
+| vcpkg / Conan support | ✅ | ✅ | ✅ | Manual |
+| Watch mode | ✅ | ✅ | ❌ | ❌ |
+| Workspace / monorepo | ✅ | ✅ | ✅ | Manual |
+| Cross-compilation profiles | ✅ | ✅ | ✅ | Manual |
+| Eject to raw CMake | ✅ | ❌ | ❌ | Native |
+| Written in | Rust | Lua/C++ | Python | CMake |
 
-#### Command:
-```sh
-catch docs
-```
+**Choose Catch when:** you want a Cargo-like DX for C++, first-class CUDA/MLIR support, and a lockfile-based reproducible build, with the ability to eject to raw CMake if needed.
 
-#### Output File (`docs/PROJECT.md`):
-`catch docs` produces a complete, structured Markdown overview of your project, code metrics, pulled libraries with metadata, and extracted functions/symbols:
-
-```markdown
-<!-- Generated by catch docs. Do not edit directly. -->
-# Project: demo_app
-
-- **Version**: `0.1.0`
-- **Type**: `bin`
-
-## Project Details & Code Metrics
-- **Total Source Files**: 2 files
-- **Total Lines of Code**: 48 lines (34 code, 8 comments, 6 blank)
-- **Total Source Tree Size**: 1.4 KB
-- **Built Artifact**: `build/demo_app` (48.2 KB)
-- **Build Directory**: `build/` (2.4 MB across 42 files)
-
-## Languages and Standard
-- **Languages**: CXX
-- **C++ Standard**: `20`
-- **Compile Flags**: `[]`
-- **Defines**: `[]`
-- **Release Flags**: `['-O2']`
-
-## Source Tree
-### Source Files (`src/`)
-- `src/main.cpp`
-### Test Files (`tests/`)
-- `tests/test_main.cpp`
-
-## Targets
-- **Main Target**: `demo_app` (bin)
-- **Test Executables**:
-  - `test_test_main` (from `tests/test_main.cpp`)
-
-## Dependencies & Pulled Libraries
-### Library: `fmt`
-- **Repository URL**: `https://github.com/fmtlib/fmt.git`
-- **Requested Ref**: `10.1.1`
-- **Locked Commit**: `a3370fc305e0281b32d2c16c3104617150a58145`
-- **CMake Target**: `fmt::fmt`
-- **Fetch Status**: `Fetched & Cached`
-- **Local Cache Path**: `build/_deps/fmt-src`
-- **Pulled Size**: 2.3 MB across 142 files
-- **Headers Found**: 28 header files
-- **Detected License**: `Copyright (c) 2012 - present, Victor Zverovich`
-- **Description**: A modern formatting library
-
-## Source Code Analysis & API Overview
-
-| File | Total Lines | Code Lines | Comments | Blank | Size | Symbols |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `src/main.cpp` | 32 | 22 | 6 | 4 | 920 B | 2 |
-| `tests/test_main.cpp` | 16 | 12 | 2 | 2 | 480 B | 1 |
-
-### Extracted Functions & Symbols
-
-#### `src/main.cpp` (32 lines, 920 B)
-- **Class** `Calculator` *(line 8)*:
-```cpp
-class Calculator
-```
-  *Doc*: Calculator class providing arithmetic operations.
-
-- **Function** `main` *(line 20)*:
-```cpp
-int main(int argc, char* argv[])
-```
-  *Doc*: Entry point of the application.
-
-## Build Commands
-Commands run by `catch` for this project:
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --parallel 8
-ctest --test-dir build --output-on-failure
-```
-```
+**Choose xmake** for a richer plugin ecosystem and cross-platform scripting.  
+**Choose Meson** for excellent IDE integration and a large existing community.  
+**Use pure CMake** for maximum portability and control.
 
 ---
 
-### 8. System Toolchain Diagnostic Check (`catch doctor`)
+## Contributing
 
-Verify your environment before building to prevent missing dependency errors.
-
-#### Command:
-```sh
-catch doctor
-```
-
-#### Sample Output:
-```text
-Running catch doctor diagnostic check...
-
-[✓] cmake   : FOUND
-    Reason: Required for project build file generation and build orchestration.
-
-[✓] ninja   : FOUND
-    Reason: Optional fast build tool. Preferred CMake generator when available.
-
-[✓] make    : FOUND
-    Reason: Optional build tool. Used for CMake's Unix Makefiles backend when Ninja is unavailable.
-
-[✓] git     : FOUND
-    Reason: Required for managing and fetching git dependencies.
-
-[!] nvcc    : MISSING (Optional)
-    Reason: CUDA compiler driver. Required if building CUDA code.
-
-Build backend preference: auto
-
-Checking [llvm] configuration from catch.toml...
-[✓] LLVM_DIR  : FOUND (/usr/lib/cmake/llvm)
-[✓] MLIR_DIR  : FOUND (/usr/lib/cmake/mlir)
-
-All required toolchain components are ready.
-```
-
----
-
-### 9. Building Existing CMake Projects (`catch cmake`)
-
-`catch cmake` allows you to seamlessly build existing CMake projects that already have their own `CMakeLists.txt`, without needing a `catch.toml` file. It automatically discovers the `CMakeLists.txt` in the current directory or traverses parent directories, configures with Ninja or Make, and compiles your targets.
-
-#### Basic Usage:
-```sh
-# Build the CMake project in the current directory (or nearest parent directory)
-catch cmake
-
-# Build in Release mode
-catch cmake --release
-
-# Build a specific target
-catch cmake --target my_target
-
-# Build a project located in another folder
-catch cmake ./libs/my_legacy_project
-
-# Force the Make backend with 8 parallel jobs
-catch cmake --generator make -j 8
-
-# Pass custom CMake configuration arguments
-catch cmake -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_CUSTOM_FEATURE=ON
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.

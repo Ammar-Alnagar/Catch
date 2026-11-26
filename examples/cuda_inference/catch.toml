@@ -1,0 +1,13 @@
+[package]
+name = "cuda_inference"
+version = "0.1.0"
+type = "bin"
+
+[build]
+std = "17"
+languages = ["CXX", "CUDA"]
+
+[cuda]
+arch = ["ampere", "hopper"]
+std = "17"
+separable = false

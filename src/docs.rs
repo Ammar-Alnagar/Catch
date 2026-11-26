@@ -986,6 +986,10 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
             lines.push(format!("### Library: `{}`", name));
             if let Some(path) = &dep.path {
                 lines.push(format!("- **Local Path**: `{}`", path));
+            } else if let Some(vcpkg_pkg) = &dep.vcpkg {
+                lines.push(format!("- **vcpkg Package**: `{}`", vcpkg_pkg));
+            } else if let Some(conan_pkg) = &dep.conan {
+                lines.push(format!("- **Conan Package**: `{}`", conan_pkg));
             } else {
                 lines.push(format!(
                     "- **Repository URL**: `{}`",
@@ -993,7 +997,7 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
                 ));
             }
             lines.push(format!("- **Requested Ref**: `{}`", ref_str));
-            if dep.path.is_none() {
+            if dep.is_git() {
                 lines.push(format!("- **Locked Commit**: `{}`", commit));
             }
             lines.push(format!("- **CMake Target**: `{}`", target));
@@ -1128,14 +1132,19 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
 
     lines.push("".to_string());
     lines.push("## Catch Commands Help".to_string());
-    lines.push("- `catch new <name> [--cuda] [--mlir]`: Creates a new C++ project.".to_string());
-    lines.push("- `catch build [--release]`: Regenerates CMakeLists.txt and compiles the project.".to_string());
-    lines.push("- `catch run [-- args]`: Builds and executes the main project binary.".to_string());
-    lines.push("- `catch test`: Builds and runs all tests using CTest.".to_string());
-    lines.push("- `catch clean`: Deletes the build/ directory.".to_string());
-    lines.push("- `catch add <url> [--tag|--branch|--rev] [--name] [--target]`: Adds a git dependency.".to_string());
+    lines.push("- `catch new <name> [--lib] [--cuda] [--mlir] [--template <name>] [--ide <vscode|clion>]`: Creates a new C++ project.".to_string());
+    lines.push("- `catch init [--name <name>] [--lib] [--cuda] [--mlir]`: Initializes a catch project in an existing directory.".to_string());
+    lines.push("- `catch build [--release] [--profile <name>] [-p <pkg>]`: Regenerates CMakeLists.txt and compiles the project.".to_string());
+    lines.push("- `catch run [--profile <name>] [-p <pkg>] [-- args]`: Builds and executes the main project binary.".to_string());
+    lines.push("- `catch test [--profile <name>] [-p <pkg>]`: Builds and runs all tests using CTest.".to_string());
+    lines.push("- `catch watch [--test|--run]`: Watches source files and rebuilds on changes.".to_string());
+    lines.push("- `catch clean [--cache]`: Deletes the build/ directory (and optionally global dependency cache).".to_string());
+    lines.push("- `catch add <url> [--tag|--branch|--rev|--version] | --path <dir> | --vcpkg <pkg> | --conan <ref>`: Adds a dependency.".to_string());
     lines.push("- `catch remove <name>`: Removes a dependency from catch.toml.".to_string());
     lines.push("- `catch update [name]`: Re-resolves git dependency commit hashes in catch.lock.".to_string());
+    lines.push("- `catch deps [--check]`: Lists and audits dependencies against catch.lock.".to_string());
+    lines.push("- `catch eject`: Keeps generated CMakeLists.txt as an editable user file.".to_string());
+    lines.push("- `catch ide <vscode|clion>`: Generates IDE integration configs or setup instructions.".to_string());
     lines.push("- `catch docs [--stdout]`: Generates docs/PROJECT.md documentation.".to_string());
     lines.push("- `catch doctor`: Checks for required toolchain dependencies and system setup.".to_string());
     lines.push("- `catch cmake [path] [--release] [--target <name>]`: Detects an existing CMakeLists.txt and builds it with CMake.".to_string());
@@ -1145,6 +1154,31 @@ pub fn generate_docs(project_dir: &Path) -> Result<String> {
 
 pub fn cmd_docs(stdout: bool) -> Result<()> {
     let project_dir = std::env::current_dir()?;
+    let config_path = project_dir.join("catch.toml");
+
+    if crate::workspace::has_workspace_section(&config_path) {
+        let ws = crate::workspace::load_workspace(&project_dir)?;
+        for member in &ws.members {
+            let content = generate_docs(&member.dir)?;
+            if stdout {
+                println!("<!-- Workspace member: {} -->\n{}", member.name, content);
+            } else {
+                let docs_dir = member.dir.join("docs");
+                std::fs::create_dir_all(&docs_dir)?;
+                let doc_file = docs_dir.join("PROJECT.md");
+                std::fs::write(&doc_file, content)?;
+                println!(
+                    "Wrote documentation to {}",
+                    doc_file
+                        .strip_prefix(&project_dir)
+                        .unwrap_or(&doc_file)
+                        .display()
+                );
+            }
+        }
+        return Ok(());
+    }
+
     let content = generate_docs(&project_dir)?;
 
     if stdout {
