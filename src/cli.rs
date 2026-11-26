@@ -841,8 +841,8 @@ pub fn cmd_deps(check: bool) -> Result<()> {
     let mut problems: Vec<String> = Vec::new();
 
     println!(
-        "{:<20} {:<6} {:<40} {:<16} {}",
-        "NAME", "KIND", "SOURCE", "REQUESTED", "LOCKED"
+        "{:<20} {:<6} {:<40} {:<16} LOCKED",
+        "NAME", "KIND", "SOURCE", "REQUESTED"
     );
 
     for (name, dep) in &cfg.dependencies {
